@@ -126,6 +126,10 @@ class LwdHostDataPlane:
     listeners and engines attach through the ctl socket + shm. Both peers
     of a link must match."""
 
+    progress_mode: Literal["poll", "wakeup"] = "poll"
+    """UCX worker progress policy. ``poll`` keeps periodic polling;
+    ``wakeup`` blocks in UCX after draining progress until work is signalled."""
+
 
 LWD_API_BIND_BASE_PORT_DEFAULT = 61000
 """Default ``deployment.api_bind_base_port``: the reserved edge_share
@@ -256,6 +260,9 @@ class LwdScramble:
 class LwdFeatures:
     enable_early_recv: StrictBool = False
     scramble: LwdScramble = Field(default_factory=LwdScramble)
+    down_mode: Literal["rank_replay", "token_ids"] = "rank_replay"
+    """DOWN payload mode: replay sampled tokens from hidden-state ranks, or
+    carry native accepted token IDs directly on C2E without a DOWN tensor."""
 
 
 @dataclass(frozen=True, config=ConfigDict(extra="forbid"))

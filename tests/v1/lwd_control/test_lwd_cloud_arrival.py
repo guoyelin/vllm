@@ -15,6 +15,11 @@ from vllm.config.lwd import LwdConnectionId
 from vllm.v1.core.sched.async_scheduler import AsyncScheduler
 from vllm.v1.core.sched.output import LwdBatch, LwdBatchType, SchedulerOutput
 from vllm.v1.core.sched.request_queue import FCFSRequestQueue, SchedulingPolicy
+from vllm.v1.engine import (
+    EngineCoreOutput,
+    EngineCoreOutputs,
+    FinishReason,
+)
 from vllm.v1.lwd_control.control_cloud_scheduler.lwd_cloud_engine import (
     LwdCloudEngineCoreMixin,
 )
@@ -121,6 +126,7 @@ def _scheduler(request: _Request) -> LwdCloudScheduler:
     scheduler._lwd_prefix_enabled = False
     scheduler._lwd_refill_gate = set()
     scheduler._lwd_refill_pending = {}
+    scheduler._lwd_down_mode = "rank_replay"
     scheduler._lwd_prefill_group_cursor = 0
     scheduler.lwd_prefix_hits = {}
     scheduler.lwd_finished_records = {}
@@ -814,7 +820,7 @@ def test_update_c2e_preserves_nonce_after_finish_and_abort(
 
     monkeypatch.setattr(AsyncScheduler, "update_from_output", finish_and_delete)
     monkeypatch.setattr(LwdControlDiag, "disable_down_enabled", lambda: True)
-    monkeypatch.setattr(LwdControlDiag, "disable_down_rows", lambda outputs: {"p": []})
+    monkeypatch.setattr(LwdControlDiag, "direct_down_rows", lambda outputs: {"p": []})
 
     scheduler.update_from_output(
         SchedulerOutput.make_empty(), SimpleNamespace(lwd_down_carriers=None)
@@ -823,6 +829,68 @@ def test_update_c2e_preserves_nonce_after_finish_and_abort(
     assert scheduler.requests == {}
     assert scheduler.pending_c2e[0].prefix_nonces == [nonce]
     assert scheduler.pending_c2e[0].finish_reasons == [finish_code]
+
+
+def test_token_ids_down_emits_mtp_and_finish_only_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mtp = _request("e0-mtp")
+    mtp.lwd_prefix_nonce = 7
+    finish = _request("e0-finish")
+    finish.lwd_prefix_nonce = 9
+    scheduler = _scheduler(mtp)
+    scheduler.requests[finish.request_id] = finish
+    scheduler._lwd_down_mode = "token_ids"
+    scheduler.pending_c2e = []
+    scheduler._lwd_diag = LwdControlDiag()
+    native_outputs = EngineCoreOutputs(
+        outputs=[
+            EngineCoreOutput("e0-mtp", [11, 12, 13]),
+            EngineCoreOutput("e0-finish", [], finish_reason=FinishReason.STOP),
+        ],
+        finished_requests={"e0-finish"},
+    )
+    monkeypatch.setattr(
+        AsyncScheduler,
+        "update_from_output",
+        lambda self, scheduler_output, model_runner_output: {0: native_outputs},
+    )
+    monkeypatch.setattr(LwdControlDiag, "disable_down_enabled", lambda: False)
+
+    scheduler.update_from_output(
+        SchedulerOutput.make_empty(), SimpleNamespace(lwd_down_carriers=None)
+    )
+
+    (notify,) = scheduler.pending_c2e
+    assert notify.hidden_num_elements == 0
+    assert notify.top_id_ths == []
+    assert notify.down_seqno == -1
+    assert notify.req_ids == ["e0-mtp", "e0-finish"]
+    assert notify.token_ids == [[11, 12, 13], []]
+    assert notify.num_accepted_tokens == [3, 0]
+    assert notify.finish_reasons == [-1, int(FinishReason.STOP)]
+    assert notify.prefix_nonces == [7, 9]
+
+
+def test_rank_replay_down_does_not_emit_direct_c2e(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scheduler = _scheduler(_request("p"))
+    scheduler.pending_c2e = []
+    scheduler._lwd_diag = LwdControlDiag()
+    native_outputs = EngineCoreOutputs(outputs=[EngineCoreOutput("p", [11, 12])])
+    monkeypatch.setattr(
+        AsyncScheduler,
+        "update_from_output",
+        lambda self, scheduler_output, model_runner_output: {0: native_outputs},
+    )
+    monkeypatch.setattr(LwdControlDiag, "disable_down_enabled", lambda: False)
+
+    scheduler.update_from_output(
+        SchedulerOutput.make_empty(), SimpleNamespace(lwd_down_carriers=None)
+    )
+
+    assert scheduler.pending_c2e == []
 
 
 def test_visible_set_releases_only_successful_prefix_allocation(

@@ -1,15 +1,14 @@
-"""边侧 executor 边界代理:统一承接 LWD 对执行器输出的三项契约。
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-  ① None 适配:底层"正常完成返回 None"(无输出批的默认形态)会被
-     原生收割判为执行失败,经 NoneSafeFuture 替换为空占位;
-  ② DISABLE_DOWN 诊断直通:旁路批不派 worker,BypassFuture 携带
-     c2e 旁路 token 即结果,走与正常批一致的收割/交付路径
-     (直通判定与行集归 lwd_control_diag,只出数据;future 包装归
-     本代理,执行适配器不进诊断);
-  ③ 透传:其余属性/调用经 __getattr__ 直达底层 executor。
+"""Edge executor boundary adapter for LWD output contracts.
 
-stub/future 家族全部封为内部类,不向模块外泄漏形态——引擎与诊断
-只认识本代理。
+  1. A normal ``None`` result becomes an empty output for native harvesting.
+  2. Token-ID DOWN and DISABLE_DOWN batches bypass worker execution;
+     BypassFuture carries the C2E token rows through normal delivery.
+  3. Every other attribute and call delegates to the wrapped executor.
+
+Stub/future classes stay nested so callers depend only on this proxy.
 """
 
 from __future__ import annotations
@@ -21,8 +20,7 @@ class LwdEdgeExecutorProxy:
     """executor 边界代理(边引擎装配期包裹 model_executor)。"""
 
     class StubModelOutput:
-        """伪 ModelRunnerOutput(仅 req_ids x sampled_token_ids):空占位
-        与诊断旁路 token 共用的最小输出形态。"""
+        """Minimal output shape shared by empty and token-passthrough rows."""
 
         __slots__ = ("req_ids", "sampled_token_ids")
 
@@ -51,7 +49,7 @@ class LwdEdgeExecutorProxy:
             return getattr(self._fut, name)
 
     class BypassFuture:
-        """已完成的 future:诊断直通批不派 worker,旁路 token 即结果。"""
+        """Completed future carrying token rows without worker execution."""
 
         __slots__ = ("_value",)
 

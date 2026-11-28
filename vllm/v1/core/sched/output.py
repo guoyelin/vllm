@@ -89,7 +89,7 @@ class LwdUnembedBatch:
     top_id_ths: list[list[int]] = field(default_factory=list)
     token_ids: list[list[int]] = field(
         default_factory=list
-    )  # diagnostic bypass: per-request accepted token ids from cloud (skip-sample mode)
+    )  # Direct token-ID DOWN / diagnostic bypass: accepted ids per request
     connection_id: LwdConnectionId = LwdConnectionId(0, 0, 0)
     """Full edge -> cloud DP connection; the worker selects its DOWN channel."""
 

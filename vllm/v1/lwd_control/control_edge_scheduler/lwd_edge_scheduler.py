@@ -592,8 +592,8 @@ class LwdEdgeScheduler(LwdBaseScheduler):
         outputs: dict[int, list[EngineCoreOutput]] = {}
         finished: dict[int, set[str]] = {}
         # accepted is position-aligned with rows (same contract as
-        # lwd_build_unembed_batch); the DISABLE_DOWN bypass carries no
-        # accepted, so token presence/absence is used instead
+        # lwd_build_unembed_batch); legacy DISABLE_DOWN carries no accepted,
+        # so token presence/absence is used instead
         accepts = notify.num_accepted_tokens
         prefix_nonces = notify.prefix_nonces
         if prefix_nonces and len(prefix_nonces) != len(notify.req_ids):

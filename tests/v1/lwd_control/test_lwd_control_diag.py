@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+
 """LwdControlDiag 测试:开关语义、旁路载荷提取、spec 观测累计。"""
 
 from __future__ import annotations
@@ -42,16 +45,16 @@ def test_bypass_token_payload_aligned_rows():
     assert payload == [[1, 2], []]
 
 
-def test_disable_down_rows_pads_finished():
-    """DISABLE_DOWN 行集:本步 token + finished 补空行;空步为空。"""
+def test_direct_down_rows_pads_finished():
+    """Direct DOWN includes token rows and finish-only rows; empty steps emit none."""
     outputs = _outputs({"a": [7]}, finished=["b"])
-    rows = LwdControlDiag.disable_down_rows(outputs)
+    rows = LwdControlDiag.direct_down_rows(outputs)
     assert rows == {"a": [7], "b": []}
-    assert LwdControlDiag.disable_down_rows(_outputs({})) == {}
+    assert LwdControlDiag.direct_down_rows(_outputs({})) == {}
 
 
 def test_spec_observation_accumulates_native_formula():
-    """spec 观测按原生口径累计:draft += len(spec_ids),
+    """Spec 观测按原生口径累计:draft += len(spec_ids),
     accepted += len(generated) - 1;未知/已终结请求跳过。"""
     diag = LwdControlDiag()
     scheduler_output = SimpleNamespace(
@@ -76,26 +79,39 @@ def test_spec_observation_accumulates_native_formula():
     assert diag._spec_draft_tokens == 3
 
 
-def test_bypass_unembed_rows_gating(monkeypatch):
-    """直通判定:UNEMBED 批 + 开关开 + 通告携带 token 才出直通行集;
-    只出 (req_ids, 旁路 token) 数据,执行适配器归边引擎。"""
+def test_bypass_unembed_rows_uses_structural_token_contract():
+    """Zero-hidden UNEMBED token rows bypass without an environment switch."""
     try:
-        from vllm.v1.core.sched.output import LwdBatchType
-    except Exception:  # pragma: no cover - py<3.10 轻量环境
-        pytest.skip("sched.output 不可导入(需 Python>=3.10)")
+        from vllm.v1.core.sched.output import (
+            LwdBatch,
+            LwdBatchType,
+            LwdUnembedBatch,
+        )
+    except Exception:  # pragma: no cover - py<3.10 lightweight environment
+        pytest.skip("sched.output is unavailable (requires Python>=3.10)")
 
-    batch = SimpleNamespace(
+    batch = LwdBatch(
         batch_type=LwdBatchType.LWD_UNEMBED,
-        batch_meta=SimpleNamespace(req_ids=["a"], token_ids=[[1, 2]]),
+        seqno=-1,
+        batch_meta=LwdUnembedBatch(
+            req_ids=["mtp", "finish"],
+            num_accept_tokens=[3, 0],
+            recv_num_elements=0,
+            token_ids=[[1, 2, 3], []],
+        ),
     )
-    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_DOWN", raising=False)
-    assert LwdControlDiag.bypass_unembed_rows(batch) is None
+    assert LwdControlDiag.bypass_unembed_rows(batch) == (
+        ["mtp", "finish"],
+        [[1, 2, 3], []],
+    )
     assert LwdControlDiag.bypass_unembed_rows(None) is None
-    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_DOWN", "1")
-    assert LwdControlDiag.bypass_unembed_rows(batch) == (["a"], [[1, 2]])
-    # 无旁路 token 的 UNEMBED 批(正常批)不旁路
-    empty = SimpleNamespace(
-        batch_type=LwdBatchType.LWD_UNEMBED,
-        batch_meta=SimpleNamespace(req_ids=["a"], token_ids=[]),
-    )
-    assert LwdControlDiag.bypass_unembed_rows(empty) is None
+
+    batch.batch_meta.recv_num_elements = 8
+    assert LwdControlDiag.bypass_unembed_rows(batch) is None
+    batch.batch_meta.recv_num_elements = 0
+    batch.batch_meta.token_ids = []
+    assert LwdControlDiag.bypass_unembed_rows(batch) is None
+
+    batch.batch_meta.token_ids = [[1]]
+    with pytest.raises(ValueError, match="one row per req_id: 1 rows != 2 requests"):
+        LwdControlDiag.bypass_unembed_rows(batch)

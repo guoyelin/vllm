@@ -99,6 +99,7 @@ tests/config/lwd/test_topology_update.py  # LWD fast-lane UT; no Buildkite job c
 tests/entrypoints/openai/lwd/test_frontend_attach_reregister.py  # LWD fast-lane UT; no Buildkite job collects this path
 tests/entrypoints/openai/lwd/test_lwd_async_client.py  # LWD fast-lane UT; no Buildkite job collects this path
 tests/v1/lwd_comm/test_lwd_ucx_listener.py  # LWD fast-lane UT; no Buildkite job collects this path
+tests/v1/lwd_comm/test_lwd_ucx_wakeup.py  # LWD fast-lane UT; no Buildkite job collects this path
 tests/v1/lwd_control/test_lwd_cloud_engine_retire.py  # LWD fast-lane UT; no Buildkite job collects this path
 tests/v1/lwd_control/test_lwd_control_plane_add_link.py  # LWD fast-lane UT; no Buildkite job collects this path
 tests/v1/lwd_control/test_lwd_edge_cloud_adoption.py  # LWD fast-lane UT; no Buildkite job collects this path

@@ -91,6 +91,9 @@ class LwdCloudScheduler(LwdBaseScheduler):
         self._lwd_refill_gate: set[str] = set()
         self._lwd_refill_pending: dict[str, _LwdRefillPending] = {}
         self._lwd_diag = LwdControlDiag()
+        lwd_config = self.vllm_config.lwd_config
+        assert lwd_config is not None
+        self._lwd_down_mode = lwd_config.topology.feature_ctrl.down_mode
         self._lwd_prefill_lookahead_tokens = (
             self.vllm_config.num_prefill_lookahead_tokens
         )
@@ -465,8 +468,14 @@ class LwdCloudScheduler(LwdBaseScheduler):
                 self._lwd_append_carrier_c2e(
                     carrier[:4], engine_core_outputs, nonce_snapshot
                 )
-        elif LwdControlDiag.disable_down_enabled():
-            self._lwd_append_diag_c2e(engine_core_outputs, nonce_snapshot)
+        elif (
+            self._lwd_down_mode == "token_ids" or LwdControlDiag.disable_down_enabled()
+        ):
+            self._lwd_append_direct_c2e(
+                engine_core_outputs,
+                nonce_snapshot,
+                count_accepted=self._lwd_down_mode == "token_ids",
+            )
         return engine_core_outputs
 
     def _lwd_cleanup_arrivals(
@@ -523,12 +532,14 @@ class LwdCloudScheduler(LwdBaseScheduler):
             )
         )
 
-    def _lwd_append_diag_c2e(
+    def _lwd_append_direct_c2e(
         self,
         engine_core_outputs: dict[int, EngineCoreOutputs],
         nonce_snapshot: dict[str, int],
+        *,
+        count_accepted: bool,
     ) -> None:
-        rows = LwdControlDiag.disable_down_rows(engine_core_outputs)
+        rows = LwdControlDiag.direct_down_rows(engine_core_outputs)
         if not rows:
             return
         rows_by_edge: dict[int, dict[str, list[int]]] = {}
@@ -537,17 +548,20 @@ class LwdCloudScheduler(LwdBaseScheduler):
             rows_by_edge.setdefault(edge_id, {})[request_id] = token_ids
         for edge_rows in rows_by_edge.values():
             request_ids = list(edge_rows)
+            token_ids = [edge_rows[request_id] for request_id in request_ids]
             self.pending_c2e.append(
                 LwdC2eNotify(
                     hidden_num_elements=0,
                     top_id_ths=[],
-                    num_accepted_tokens=[],
+                    num_accepted_tokens=(
+                        [len(ids) for ids in token_ids] if count_accepted else []
+                    ),
                     req_ids=request_ids,
                     finish_reasons=self._lwd_c2e_finish_reasons(
                         request_ids, engine_core_outputs
                     ),
                     down_seqno=-1,
-                    token_ids=[edge_rows[request_id] for request_id in request_ids],
+                    token_ids=token_ids,
                     prefix_nonces=self._lwd_c2e_prefix_nonces(
                         request_ids, nonce_snapshot
                     ),

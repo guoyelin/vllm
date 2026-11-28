@@ -90,6 +90,26 @@ def test_single_pair_edge_share_is_the_degenerate_pipeline_form() -> None:
     assert topology.connections("cloud", 0) == (connection,)
 
 
+def test_down_and_progress_modes_are_selectable() -> None:
+    raw = minimal_edge_share_payload()
+    raw["deployment"]["data_plane_host"] = {}
+    defaults = LwdTopology.from_dict(raw)
+    assert defaults.feature_ctrl.down_mode == "rank_replay"
+    assert defaults.deployment.data_plane_host.progress_mode == "poll"
+
+    raw["feature_ctrl"]["down_mode"] = "token_ids"
+    raw["deployment"]["data_plane_host"]["progress_mode"] = "wakeup"
+
+    topology = LwdTopology.from_dict(raw)
+
+    assert topology.feature_ctrl.down_mode == "token_ids"
+    assert topology.deployment.data_plane_host.progress_mode == "wakeup"
+
+    raw["feature_ctrl"]["down_mode"] = "invalid"
+    with pytest.raises(ValueError):
+        LwdTopology.from_dict(raw)
+
+
 def test_edge_share_still_requires_equal_instance_counts() -> None:
     raw = minimal_edge_share_payload()
     raw["deployment"]["edges_num"] = 2

@@ -81,7 +81,7 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from vllm.logger import init_logger
 from vllm.lwd_logger import lwd_logger
@@ -182,6 +182,9 @@ class LwdUcxConfig:
                  (None = 0). Switch PFC/ETS steering keys on DSCP plus
                  PCP, so this is usually configured together with
                  traffic_class. Same on both peers.
+    progress_mode: ``poll`` preserves periodic queue/worker polling;
+                 ``wakeup`` drains UCX progress and sleeps in
+                 ucp_worker_wait until queue work or UCX activity signals it.
     """
 
     block_mb: int = 64
@@ -197,6 +200,7 @@ class LwdUcxConfig:
     # acquire_staging/release_staging) and no
     # wildcard is posted -- one-way "send only"
     # channels.
+    progress_mode: Literal["poll", "wakeup"] = "poll"
 
 
 # tag bit layout: the low 61 bits belong to the application, the top 2 bits
@@ -509,6 +513,7 @@ class LwdUcxChannel:
 
     def __init__(self, cfg: LwdUcxConfig | None = None, *, name: str = "") -> None:
         c = cfg or LwdUcxConfig()
+        self._progress_mode = c.progress_mode
         self._block_bytes = max(1, int(c.block_mb)) << 20
         self._n_blocks = max(2, int(c.n_blocks))
         self._put_thresh = max(0, int(c.put_thresh))
@@ -554,6 +559,9 @@ class LwdUcxChannel:
         self._recv_reqs: dict[int, tuple[LwdUcxBlock, str]] = {}
         self._q: queue.Queue[Any | None] = queue.Queue()
         self._linkq: queue.Queue[_ChanLink] = queue.Queue()
+        self._linkq_lock = threading.Lock()
+        self._wake_lock = threading.Lock()
+        self._sleeping = False
         self._ready = threading.Event()
         self._broken_event = threading.Event()
         self._stopped = False
@@ -721,7 +729,7 @@ class LwdUcxChannel:
                 f"addr {addr!r} invalid (posting a null pointer would segfault)"
             )
         op = LwdUcxOp(tag, cb=cb, ref=ref)
-        self._q.put(("send", tag, addr, size, op))
+        self._submit_task(("send", tag, addr, size, op))
         return op
 
     def send_bytes(
@@ -734,7 +742,7 @@ class LwdUcxChannel:
         _check_tag(tag)
         addr = ctypes.cast(ctypes.c_char_p(data), ctypes.c_void_p).value
         op = LwdUcxOp(tag, cb=cb, ref=data)
-        self._q.put(("send", tag, addr, len(data), op))
+        self._submit_task(("send", tag, addr, len(data), op))
         return op
 
     def acquire_staging(self) -> LwdUcxBlock:
@@ -778,7 +786,7 @@ class LwdUcxChannel:
         self._check_open()
         _check_tag(tag)
         op = LwdUcxOp(tag, cb=cb)
-        self._q.put(("recv", tag, op))
+        self._submit_task(("recv", tag, op))
         return op
 
     def recv_into(
@@ -798,7 +806,7 @@ class LwdUcxChannel:
         if cap <= 0:
             raise ValueError(f"cap {cap} <= 0")
         op = LwdUcxOp(tag, cb=cb, into_addr=addr, into_cap=cap)
-        self._q.put(("recv", tag, op))
+        self._submit_task(("recv", tag, op))
         return op
 
     def on_broken(self, cb: Callable[[BaseException], None]) -> None:
@@ -880,6 +888,8 @@ class LwdUcxChannel:
         self._broken_event.set()  # wake the supervisor/accept threads to exit
         with contextlib.suppress(queue.Full):
             self._q.put_nowait(None)
+        with contextlib.suppress(Exception):
+            self._signal_io()
         if self._thread is not None:
             self._thread.join(timeout=timeout)
         for th in (self._sup_thread, self._acc_thread):
@@ -889,17 +899,17 @@ class LwdUcxChannel:
             with contextlib.suppress(Exception):
                 _sock.c_close(self._srv_fd)
             self._srv_fd = None
-        # drain links that were never adopted
-        while True:
-            try:
-                link = self._linkq.get_nowait()
-            except queue.Empty:
-                break
-            link.close()
-        self._cancel_posted_recvs()
-        if self._link is not None:
-            self._link.close()
-            self._link = None
+        if self._progress_mode != "wakeup":
+            # Poll mode retains the historical caller-side teardown.
+            self._drain_queued_links()
+            self._cancel_posted_recvs()
+            if self._link is not None:
+                self._link.close()
+                self._link = None
+        elif self._thread is None or not self._thread.is_alive():
+            # After IO exit, stopped submitters close unadopted links themselves;
+            # this drains anything queued before the stop was published.
+            self._drain_queued_links()
         # fail unfinished tasks
         err = RuntimeError("channel closed")
         while True:
@@ -946,6 +956,65 @@ class LwdUcxChannel:
     def _check_open(self) -> None:
         if self._stopped:
             raise RuntimeError(f"ucx channel {self._name} closed")
+
+    def _submit_task(self, task: Any) -> None:
+        self._q.put(task)
+        self._signal_io()
+
+    def _submit_link(self, link: _ChanLink) -> None:
+        with self._linkq_lock:
+            if self._stopped:
+                rejected = True
+            else:
+                self._linkq.put(link)
+                rejected = False
+        if rejected:
+            # The worker was never adopted, so the producer retains ownership.
+            link.close()
+            link.adopted.set()
+            return
+        self._signal_io()
+
+    def _drain_queued_links(self) -> None:
+        with self._linkq_lock:
+            while True:
+                try:
+                    link = self._linkq.get_nowait()
+                except queue.Empty:
+                    return
+                link.close()
+
+    def _signal_io(self) -> None:
+        if self._progress_mode != "wakeup":
+            return
+        # Only the documented thread-safe signal entry crosses threads. The
+        # sleeping transition and both queue checks use this same lock, so a
+        # submission either makes the next check observe work or signals wait.
+        with self._wake_lock:
+            if self._sleeping and self._link is not None:
+                self._link.signal()
+
+    def _wait_for_work(self) -> None:
+        with self._wake_lock:
+            if self._stopped or not self._q.empty() or not self._linkq.empty():
+                return
+            link = self._link
+            if link is None or not self._ready.is_set():
+                return
+            self._sleeping = True
+        try:
+            link.wait()
+        finally:
+            with self._wake_lock:
+                self._sleeping = False
+
+    def _close_io_links(self) -> None:
+        """Close adopted and already-queued workers on the owning IO thread."""
+        self._drain_queued_links()
+        self._cancel_posted_recvs()
+        if self._link is not None:
+            self._link.close()
+            self._link = None
 
     # ------------------------------------------------------------------ #
     # Link setup (connect supervisor / serve accept thread)              #
@@ -998,7 +1067,7 @@ class LwdUcxChannel:
                 continue
             tries = 0
             backoff = 0.2
-            self._linkq.put(link)
+            self._submit_link(link)
             link.adopted.wait(timeout=10.0)
 
     def _accept_loop(self, port: int) -> None:
@@ -1017,7 +1086,7 @@ class LwdUcxChannel:
                 time.sleep(0.2)
                 continue
             try:
-                self._linkq.put(self._build_from_fd(fd))
+                self._submit_link(self._build_from_fd(fd))
                 logger.warning(
                     "[ucx-chan] %s accepted from %s port %d", self._name, peer, port
                 )
@@ -1106,7 +1175,7 @@ class LwdUcxChannel:
         """After the shared listener routed a connection here: finish the
         handshake and hand the link to the IO thread to adopt."""
         link = self._build_from_fd(fd, hdr)
-        self._linkq.put(link)
+        self._submit_link(link)
         logger.warning(
             "[ucx-chan] %s accepted from %s port %d",
             self._name,
@@ -1231,58 +1300,90 @@ class LwdUcxChannel:
     # ------------------------------------------------------------------ #
     def _run(self) -> None:
         last_log = 0.0
-        while True:
-            # link swap first: a link produced by the supervisor/accept thread takes
-            # over before anything else
-            with contextlib.suppress(queue.Empty):
-                link = self._linkq.get_nowait()
-                if link is not None:
-                    self._adopt_link(link)
-            task = None
-            # tasks stay off the queue until the first link arrives (FIFO, order
-            # kept); only once ready does a break fail fast
-            if self._ready.is_set() or self._broken or self._stopped:
+        wakeup = self._progress_mode == "wakeup"
+        try:
+            while True:
+                # Link replacement precedes task dispatch on the IO thread.
                 with contextlib.suppress(queue.Empty):
-                    task = self._q.get(timeout=0.005)
-            else:
-                time.sleep(0.005)
-            if task is None and self._stopped:
-                break
-            if task is not None:
-                if not self._ready.is_set() or self._broken:
-                    task[-1]._finish(
-                        error=RuntimeError(
-                            f"ucx channel {self._name} not available ("
-                            + (
-                                "first connect pending)"
-                                if not self._ready.is_set()
-                                else "reconnecting"
+                    link = self._linkq.get_nowait()
+                    if link is not None:
+                        self._adopt_link(link)
+                task = None
+                # Tasks stay queued until the first link arrives (FIFO). Wakeup
+                # mode cannot use a timed queue wait once a worker exists: UCX
+                # completions would not wake that Python-level wait.
+                if self._ready.is_set() or self._broken or self._stopped:
+                    with contextlib.suppress(queue.Empty):
+                        task = (
+                            self._q.get_nowait()
+                            if wakeup
+                            else self._q.get(timeout=0.005)
+                        )
+                else:
+                    time.sleep(0.005)
+                if task is None and self._stopped:
+                    break
+                if task is not None:
+                    if not self._ready.is_set() or self._broken:
+                        task[-1]._finish(
+                            error=RuntimeError(
+                                f"ucx channel {self._name} not available ("
                                 + (
-                                    f", last ep status={self._ep_err})"
-                                    if self._ep_err
-                                    else ")"
+                                    "first connect pending)"
+                                    if not self._ready.is_set()
+                                    else "reconnecting"
+                                    + (
+                                        f", last ep status={self._ep_err})"
+                                        if self._ep_err
+                                        else ")"
+                                    )
                                 )
                             )
                         )
-                    )
-                    continue
+                        continue
+                    try:
+                        self._dispatch(task)
+                    except Exception as exc:  # noqa: BLE001
+                        self._broken = True
+                        self._broken_event.set()
+                        task[-1]._finish(error=exc)
+                        logger.error("[ucx-chan] %s broken: %r", self._name, exc)
                 try:
-                    self._dispatch(task)
+                    self._progress_link(drain=wakeup)
                 except Exception as exc:  # noqa: BLE001
-                    self._broken = True
-                    self._broken_event.set()
-                    task[-1]._finish(error=exc)
-                    logger.error("[ucx-chan] %s broken: %r", self._name, exc)
+                    logger.error(
+                        "[ucx-chan] %s progress error (continuing): %r",
+                        self._name,
+                        exc,
+                    )
+                now = time.monotonic()
+                if now - last_log >= _STATE_SNAPSHOT_S:
+                    last_log = now
+                    self._log_state(now)
+                if wakeup:
+                    try:
+                        self._wait_for_work()
+                    except Exception as exc:  # noqa: BLE001
+                        self._handle_wait_error(exc)
+                        break
+        finally:
+            if wakeup:
+                self._close_io_links()
+
+    def _handle_wait_error(self, exc: Exception) -> None:
+        error = RuntimeError(f"ucx worker wait failed: {exc}")
+        logger.error("[ucx-chan] %s wait error (stopping): %r", self._name, exc)
+        self._stopped = True
+        self._ready.set()
+        self._fail_all_pending(error)
+        while True:
             try:
-                self._progress_link()
-            except Exception as exc:  # noqa: BLE001
-                logger.error(
-                    "[ucx-chan] %s progress error (continuing): %r", self._name, exc
-                )
-            now = time.monotonic()
-            if now - last_log >= _STATE_SNAPSHOT_S:
-                last_log = now
-                self._log_state(now)
+                task = self._q.get_nowait()
+            except queue.Empty:
+                break
+            if task is not None:
+                with contextlib.suppress(Exception):
+                    task[-1]._finish(error=error)
 
     def _log_state(self, now: float) -> None:
         """Report the pending work of this channel, but only when it has any.
@@ -1328,12 +1429,18 @@ class LwdUcxChannel:
             "send" if self._pool_staging else "recv",
         )
 
-    def _progress_link(self) -> None:
-        if self._link is None or not self._ready.is_set():
+    def _progress_link(self, *, drain: bool = False) -> None:
+        link = self._link
+        if link is None or not self._ready.is_set():
             return
-        self._link.progress()
-        if self._ep_err is not None and not self._broken:
-            self._fail_all_pending(RuntimeError(f"ucx ep error status={self._ep_err}"))
+        while True:
+            progressed = link.progress()
+            if self._ep_err is not None and not self._broken:
+                self._fail_all_pending(
+                    RuntimeError(f"ucx ep error status={self._ep_err}")
+                )
+            if not drain or progressed == 0:
+                return
 
     def _on_ep_error(self, status: int) -> None:
         # may fire inside progress (IO thread); the status is consumed by the

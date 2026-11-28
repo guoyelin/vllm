@@ -59,6 +59,7 @@ def _ptr_status(p: int) -> int:
 
 _UCP_FEATURE_TAG = 1 << 0
 _UCP_FEATURE_RMA = 1 << 1
+_UCP_FEATURE_WAKEUP = 1 << 4
 _UCP_PARAM_FIELD_FEATURES = 1 << 0
 _UCP_EP_PARAM_FIELD_REMOTE_ADDRESS = 1 << 0
 _UCP_EP_PARAM_FIELD_ERR_HANDLER = 1 << 2
@@ -307,6 +308,10 @@ def _bind_ucp() -> None:
     ucp.ucp_request_free.argtypes = [ctypes.c_void_p]
     ucp.ucp_worker_progress.argtypes = [ctypes.c_void_p]
     ucp.ucp_worker_progress.restype = ctypes.c_uint
+    ucp.ucp_worker_wait.argtypes = [ctypes.c_void_p]
+    ucp.ucp_worker_wait.restype = ctypes.c_int
+    ucp.ucp_worker_signal.argtypes = [ctypes.c_void_p]
+    ucp.ucp_worker_signal.restype = ctypes.c_int
     # RMA put path: local mem_map + memh_pack (the blob must be freed with
     # ucp_memh_buffer_release, never libc free); the peer runs
     # ep_rkey_unpack to get an rkey usable with its own ep

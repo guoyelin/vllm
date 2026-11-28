@@ -26,6 +26,7 @@ from vllm.v1.lwd_comm.data_comm.ucx_ucp import (
     _UCP_EP_PARAM_FIELD_REMOTE_ADDRESS,
     _UCP_FEATURE_RMA,
     _UCP_FEATURE_TAG,
+    _UCP_FEATURE_WAKEUP,
     _UCP_INIT_MAJOR,
     _UCP_INIT_MINOR,
     _UCP_MEM_PARAM_FIELD_ADDRESS,
@@ -120,6 +121,8 @@ class _UcxLink:
         params.features = _UCP_FEATURE_TAG | (
             getattr(owner, "_put_thresh", 0) > 0 and _UCP_FEATURE_RMA or 0
         )
+        if getattr(owner, "_progress_mode", "poll") == "wakeup":
+            params.features |= _UCP_FEATURE_WAKEUP
         # UCT-level settings (e.g. IB_TRAFFIC_CLASS/IB_SL) are injected from
         # code: read (including env defaults) -> modify each item -> init ->
         # release. Keys carry no UCX_ prefix; keys absent from the UCP table
@@ -294,6 +297,18 @@ class _UcxLink:
             if n == 0:
                 break
         return total
+
+    def wait(self) -> None:
+        """Sleep on the IO thread until UCX work or a signal arrives."""
+        rc = _require_ucp().ucp_worker_wait(ctypes.c_void_p(self.worker))
+        if rc != _UCS_OK:
+            raise RuntimeError(f"ucp_worker_wait failed status={rc}")
+
+    def signal(self) -> None:
+        """Wake the IO thread; ucp_worker_signal is thread-safe."""
+        rc = _require_ucp().ucp_worker_signal(ctypes.c_void_p(self.worker))
+        if rc != _UCS_OK:
+            raise RuntimeError(f"ucp_worker_signal failed status={rc}")
 
     def send_nb(self, addr: int, length: int, tag: int, cb: Any) -> int:
         """Return None/0 if it completed immediately (no callback); >0 is a

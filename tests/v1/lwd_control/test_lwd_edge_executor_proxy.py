@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+
 """LwdEdgeExecutorProxy 测试:None 适配、透传委托、诊断直通门控。
 
 stub/future 家族已封为内部类,本文件同时锚定"内部类不外泄"的
@@ -63,27 +66,35 @@ def test_getattr_delegates_to_inner():
 
 
 def test_bypass_short_circuits_inner(monkeypatch):
-    """契约②:诊断直通批不派 worker(底层零调用),旁路 token 即结果;
-    开关关或不携带旁路 token 时照常下派。"""
+    """Structural token rows bypass worker execution, including MTP and finish-only."""
     try:
-        from vllm.v1.core.sched.output import LwdBatchType
-    except Exception:  # pragma: no cover - py<3.10 轻量环境
-        pytest.skip("sched.output 不可导入(需 Python>=3.10)")
+        from vllm.v1.core.sched.output import (
+            LwdBatch,
+            LwdBatchType,
+            LwdUnembedBatch,
+        )
+    except Exception:  # pragma: no cover - py<3.10 lightweight environment
+        pytest.skip("sched.output is unavailable (requires Python>=3.10)")
 
-    batch = SimpleNamespace(
+    batch = LwdBatch(
         batch_type=LwdBatchType.LWD_UNEMBED,
-        batch_meta=SimpleNamespace(req_ids=["a"], token_ids=[[1, 2]]),
+        seqno=-1,
+        batch_meta=LwdUnembedBatch(
+            req_ids=["mtp", "finish"],
+            num_accept_tokens=[3, 0],
+            recv_num_elements=0,
+            token_ids=[[1, 2, 3], []],
+        ),
     )
     inner = _FakeExecutor(value="should-not-appear")
     proxy = LwdEdgeExecutorProxy(inner)
-    monkeypatch.setenv("VLLM_ASCEND_LWD_DISABLE_DOWN", "1")
+    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_DOWN", raising=False)
     result = proxy.execute_model(SimpleNamespace(lwd_batch=batch)).result()
-    assert result.req_ids == ["a"]
-    assert result.sampled_token_ids == [[1, 2]]
-    assert inner.calls == 0  # 未派 worker
+    assert result.req_ids == ["mtp", "finish"]
+    assert result.sampled_token_ids == [[1, 2, 3], []]
+    assert inner.calls == 0
 
-    # 开关关:同一批照常下派底层
-    monkeypatch.delenv("VLLM_ASCEND_LWD_DISABLE_DOWN")
+    batch.batch_meta.recv_num_elements = 8
     assert proxy.execute_model(SimpleNamespace(lwd_batch=batch)).result() == (
         "should-not-appear"
     )

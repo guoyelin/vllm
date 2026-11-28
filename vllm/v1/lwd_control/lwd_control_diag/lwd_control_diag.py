@@ -191,7 +191,7 @@ class LwdControlDiag:
         )
 
     # ------------------------------------------------------------------ #
-    # Diagnostic bypass payloads                                         #
+    # Token passthrough payloads                                            #
     # ------------------------------------------------------------------ #
     @staticmethod
     def step_token_ids(engine_core_outputs) -> dict[str, list[int]]:
@@ -214,12 +214,11 @@ class LwdControlDiag:
         return [ids_by_req.get(rid, []) for rid in req_ids]
 
     @staticmethod
-    def disable_down_rows(engine_core_outputs) -> dict[str, list[int]]:
-        """DISABLE_DOWN passthrough row set: this step's per-request
-        tokens + empty rows padded for requests that only appear in
-        finished_requests (carrying the ABORT finish code); an empty
-        step yields an empty dict (nothing to deliver, no empty notify
-        is sent)."""
+    def direct_down_rows(engine_core_outputs) -> dict[str, list[int]]:
+        """Direct token-ID DOWN row set: this step's per-request tokens plus
+        empty rows padded for requests that only appear in finished_requests
+        (carrying the ABORT finish code); an empty step yields an empty dict
+        (nothing to deliver, no empty notify is sent)."""
         ids_by_req = LwdControlDiag.step_token_ids(engine_core_outputs)
         for outputs in engine_core_outputs.values():
             for rid in outputs.finished_requests or ():
@@ -228,21 +227,25 @@ class LwdControlDiag:
 
     @staticmethod
     def bypass_unembed_rows(batch) -> tuple[list[str], list[list[int]]] | None:
-        """DISABLE_DOWN passthrough predicate and row set: returns
-        (req_ids, bypass token rows) when the batch is UNEMBED and the
-        notify carries bypass tokens (hidden=0), else None. Produces
-        data only, no execution adapters — the passthrough future /
-        fake output is wrapped by the edge engine."""
+        """Return ``(req_ids, token rows)`` for structural token passthrough:
+        an UNEMBED batch with no DOWN hidden elements and a token row for each
+        request. Other batches return None. The edge engine owns the future
+        and output adapters."""
         if batch is None:
             return None
         from vllm.v1.core.sched.output import LwdBatchType
 
+        meta = batch.batch_meta
         if (
             batch.batch_type == LwdBatchType.LWD_UNEMBED
-            and LwdControlDiag.disable_down_enabled()
-            and batch.batch_meta.token_ids
+            and meta.recv_num_elements == 0
+            and meta.token_ids
         ):
-            meta = batch.batch_meta
+            if len(meta.token_ids) != len(meta.req_ids):
+                raise ValueError(
+                    "[LWD] token_ids must have one row per req_id: "
+                    f"{len(meta.token_ids)} rows != {len(meta.req_ids)} requests"
+                )
             return (
                 list(meta.req_ids),
                 [list(t) for t in meta.token_ids],

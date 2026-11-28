@@ -411,6 +411,7 @@ class LwdUcxDaemonPort:
             # itself. Optional keys: an older daemon simply ignores them.
             "traffic_class": cfg.traffic_class,
             "sl": cfg.sl,
+            "progress_mode": cfg.progress_mode,
         }
         reply, fds = self._ctl_roundtrip(req)
         if not reply.get("ok") or len(fds) != 3:

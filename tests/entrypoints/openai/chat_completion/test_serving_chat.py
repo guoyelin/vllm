@@ -1868,9 +1868,8 @@ async def test_serving_chat_did_set_correct_cache_salt(model_type):
 
 
 @pytest.mark.asyncio
-async def test_serving_chat_data_parallel_rank_extraction():
-    """Test that data_parallel_rank is properly extracted from header and
-    passed to engine."""
+async def test_serving_chat_header_extraction():
+    """Test that supported headers are extracted and passed to the engine."""
     mock_engine = MagicMock(spec=AsyncLLM)
     mock_engine.errored = False
     mock_engine.model_config = MockModelConfig()
@@ -1913,7 +1912,10 @@ async def test_serving_chat_data_parallel_rank_extraction():
 
     # Mock request with X-data-parallel-rank header
     mock_raw_request = MagicMock()
-    mock_raw_request.headers = {"X-data-parallel-rank": "2"}
+    mock_raw_request.headers = {
+        "X-data-parallel-rank": "2",
+        "api-key": "request-key",
+    }
     mock_raw_request.state = MagicMock()
 
     with suppress(Exception):
@@ -1922,6 +1924,7 @@ async def test_serving_chat_data_parallel_rank_extraction():
     # Verify that data_parallel_rank was passed to engine.generate
     assert "data_parallel_rank" in mock_engine.generate.call_args.kwargs
     assert mock_engine.generate.call_args.kwargs["data_parallel_rank"] == 2
+    assert mock_engine.generate.call_args.kwargs["lwd_api_key"] == "request-key"
 
     # Test when data_parallel_rank is not present (defaults to None)
     req_no_dp = ChatCompletionRequest(
@@ -1940,6 +1943,7 @@ async def test_serving_chat_data_parallel_rank_extraction():
     # Verify that data_parallel_rank defaults to None
     assert "data_parallel_rank" in mock_engine.generate.call_args.kwargs
     assert mock_engine.generate.call_args.kwargs["data_parallel_rank"] is None
+    assert mock_engine.generate.call_args.kwargs["lwd_api_key"] is None
 
 
 async def _render_chat_prompt_token_ids(

@@ -11,7 +11,6 @@ import json
 from collections.abc import AsyncIterable, AsyncIterator, Mapping, Sequence
 from typing import Any
 
-from vllm import envs
 from vllm.lwd_logger import lwd_logger
 from vllm.v1.lwd_control.lwd_comm.lwd_mm_identity import (
     mm_abi_header_value,
@@ -88,18 +87,6 @@ class LwdEdgePrefixClient:
         self._connect_timeout = connect_timeout
         self._probe_timeout = probe_timeout
         self._drain_tasks: set[Any] = set()
-        api_key = envs.VLLM_LWD_CLOUD_API_KEY
-        if api_key is not None and (
-            not api_key
-            or not api_key.isascii()
-            or not api_key.isprintable()
-            or any(c.isspace() for c in api_key)
-        ):
-            raise ValueError(
-                "VLLM_LWD_CLOUD_API_KEY must contain a non-empty ASCII "
-                "API token without whitespace"
-            )
-        self._api_key: str | None = api_key
 
     @property
     def block_size(self) -> int:
@@ -123,6 +110,7 @@ class LwdEdgePrefixClient:
         probe_nonce: int | None = None,
         model: str | None = None,
         multimodal: bool = False,
+        api_key: str | None = None,
     ) -> tuple[dict[str, str], dict[str, Any]]:
         headers = manifest.to_headers()
         if multimodal:
@@ -139,8 +127,18 @@ class LwdEdgePrefixClient:
         headers["Accept"] = "application/json"
         if self._consumer_id:
             headers["X-Mse-Consumer"] = self._consumer_id
-        if self._api_key is not None:
-            headers["Authorization"] = f"Bearer {self._api_key}"
+        if api_key is not None:
+            if (
+                not api_key
+                or not api_key.isascii()
+                or not api_key.isprintable()
+                or any(c.isspace() for c in api_key)
+            ):
+                raise ValueError(
+                    "api-key header must contain a non-empty ASCII "
+                    "API token without whitespace"
+                )
+            headers["Authorization"] = f"Bearer {api_key}"
         body: dict[str, Any] = {
             "messages": manifest.to_messages(),
             "stream": True,
@@ -163,6 +161,7 @@ class LwdEdgePrefixClient:
         manifest: LwdPrefixManifest | None = None,
         media_items: Sequence[Any] = (),
         model: str | None = None,
+        api_key: str | None = None,
     ) -> LwdProbeResult:
         """Run one short, read-only probe against this client's DP."""
         if manifest is None:
@@ -174,6 +173,7 @@ class LwdEdgePrefixClient:
             probe_nonce=probe_nonce,
             model=model,
             multimodal=multimodal,
+            api_key=api_key,
         )
         headers[HEADER_CLOUD_ID] = str(cloud_id)
         headers[HEADER_ENGINE_INDEX] = str(dp_idx)
@@ -210,6 +210,7 @@ class LwdEdgePrefixClient:
         manifest: LwdPrefixManifest | None = None,
         media_items: Sequence[Any] = (),
         model: str | None = None,
+        api_key: str | None = None,
     ) -> asyncio.Task[None]:
         """Register usage before RequestNotify, then drain the winner stream."""
         if manifest is None:
@@ -221,6 +222,7 @@ class LwdEdgePrefixClient:
             probe_nonce=probe_nonce,
             model=model,
             multimodal=multimodal,
+            api_key=api_key,
         )
         headers["Accept"] = "text/event-stream"
         headers[HEADER_CLOUD_ID] = str(cloud_id)

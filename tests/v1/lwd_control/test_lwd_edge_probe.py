@@ -73,6 +73,7 @@ def _request() -> SimpleNamespace:
         num_prompt_tokens=16,
         sampling_params=SimpleNamespace(max_tokens=32),
         mm_features=[],
+        lwd_api_key="request-key",
     )
 
 
@@ -101,6 +102,7 @@ class _Client:
     async def probe(
         self, _session: object, request_id: str, _prompt: list[int], **kwargs
     ):
+        self.activity["probe_api_key"] = kwargs["api_key"]
         self.calls.append((self.target.cloud_id, self.target.dp_idx))
         self.activity["active"] += 1
         self.activity["max_active"] = max(
@@ -124,6 +126,7 @@ class _Client:
     ):
         assert kwargs["edge_id"] == 0
         assert kwargs["dp_idx"] == self.target.dp_idx
+        self.activity["activate_api_key"] = kwargs["api_key"]
 
 
 def _drain(manager: LwdEdgeProbeManager, activated: bool = False):
@@ -155,6 +158,7 @@ def test_submit_fans_out_only_for_prefix_and_activates_winner(
         assert len(calls) == expected_probes
         assert len(completion.candidates) == expected_probes
         assert activity["max_active"] == expected_concurrency
+        assert activity["probe_api_key"] == "request-key"
 
         winner = max(
             completion.candidates,
@@ -165,6 +169,7 @@ def test_submit_fans_out_only_for_prefix_and_activates_winner(
         assert activated.connection_id == winner.connection_id
         assert activated.result == winner.result
         assert activated.probe_nonce == completion.probe_nonce
+        assert activity["activate_api_key"] == "request-key"
         manager.mark_admitted("req", activated.probe_nonce)
         assert not manager._inflight
     finally:
@@ -368,6 +373,7 @@ class _GatewayClient(_Client):
     async def activate_gateway(
         self, _session: object, request_id: str, _prompt: list[int], **kwargs: object
     ) -> LwdGatewayActivation:
+        self.activity["api_key"] = kwargs["api_key"]
         self.activity["max_tokens"] = kwargs["max_tokens"]
         self.calls.append((99, 99))
         result = LwdProbeResult(
@@ -411,6 +417,7 @@ def test_gateway_binds_returned_dp_without_edge_preselection() -> None:
         assert completion.result.engine_index == 1
         assert completion.probe_nonce == 9
         assert calls == [(99, 99)]
+        assert activity["api_key"] == "request-key"
         assert activity["max_tokens"] == 32
 
         drain_task = manager._inflight["req"].drain_task

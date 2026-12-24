@@ -274,6 +274,7 @@ class LwdGatewayActivationManager:
                 media_items=media_items,
                 model=self._model_name(),
                 max_tokens=max_tokens,
+                api_key=request.lwd_api_key,
             )
             if self._inflight.get(request.request_id) is inflight:
                 inflight.drain_task = activation.drain_task

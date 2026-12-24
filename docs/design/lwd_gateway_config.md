@@ -49,7 +49,7 @@ clouds:
 - URL 不允许空白、用户信息或 fragment。启用 gateway 时必须配置 `url`。
 - 启用 gateway 时，每个 Edge 和 Cloud 实例都必须启用 coordination；Cloud 仍通过 `coord_port` 提供本 DP 的监听。
 - `coord_url` 只服务 direct 模式。gateway 模式不读取它，也不根据它选择 Cloud。
-- 平台鉴权凭证继续使用 `VLLM_LWD_CLOUD_API_KEY`，不写入拓扑 YAML。
+- Edge 不读取 `VLLM_LWD_CLOUD_API_KEY`。原始请求头携带 `api-key` 时，Edge 将该值转换为第二段请求的 `Authorization: Bearer <api-key>`；未携带时不添加 `Authorization`，gateway 模式由外部网关鉴权，direct 模式不额外处理。该凭证不写入拓扑 YAML。
 
 回退到 direct 模式：
 

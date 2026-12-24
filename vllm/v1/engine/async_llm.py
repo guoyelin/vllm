@@ -404,6 +404,7 @@ class AsyncLLM(EngineClient):
         reasoning_ended: bool | None = None,
         reasoning_parser_kwargs: dict[str, Any] | None = None,
         kv_hints: KvHintsEnvelope | None = None,
+        lwd_api_key: str | None = None,
     ) -> RequestOutputCollector:
         """Add new request to the AsyncLLM."""
         if self.errored:
@@ -452,6 +453,7 @@ class AsyncLLM(EngineClient):
                 data_parallel_rank,
                 session_id,
                 kv_hints,
+                lwd_api_key,
             )
 
         # Convert Input --> Request.
@@ -493,6 +495,7 @@ class AsyncLLM(EngineClient):
                     data_parallel_rank=data_parallel_rank,
                     session_id=session_id,
                     kv_hints=kv_hints,
+                    lwd_api_key=lwd_api_key,
                 )
             else:
                 # Raw prompts require tokenization and possibly multimodal
@@ -510,6 +513,7 @@ class AsyncLLM(EngineClient):
                     data_parallel_rank=data_parallel_rank,
                     session_id=session_id,
                     kv_hints=kv_hints,
+                    lwd_api_key=lwd_api_key,
                 )
             prompt_text, _, _ = extract_prompt_components(self.model_config, prompt)
 
@@ -599,6 +603,7 @@ class AsyncLLM(EngineClient):
         data_parallel_rank: int | None = None,
         session_id: str | None = None,
         kv_hints: KvHintsEnvelope | None = None,
+        lwd_api_key: str | None = None,
     ) -> RequestOutputCollector:
         self._validate_streaming_input_sampling_params(sampling_params)
 
@@ -612,6 +617,7 @@ class AsyncLLM(EngineClient):
             data_parallel_rank=data_parallel_rank,
             session_id=session_id,
             kv_hints=kv_hints,
+            lwd_api_key=lwd_api_key,
         )
 
         if not sampling_params.skip_clone:
@@ -721,6 +727,7 @@ class AsyncLLM(EngineClient):
         data_parallel_rank: int | None = None,
         session_id: str | None = None,
         kv_hints: KvHintsEnvelope | None = None,
+        lwd_api_key: str | None = None,
         reasoning_ended: bool | None = None,
         reasoning_parser_kwargs: dict[str, Any] | None = None,
     ) -> AsyncGenerator[RequestOutput, None]:
@@ -762,6 +769,7 @@ class AsyncLLM(EngineClient):
                 data_parallel_rank=data_parallel_rank,
                 session_id=session_id,
                 kv_hints=kv_hints,
+                lwd_api_key=lwd_api_key,
                 prompt_text=prompt_text,
                 reasoning_ended=reasoning_ended,
                 reasoning_parser_kwargs=reasoning_parser_kwargs,

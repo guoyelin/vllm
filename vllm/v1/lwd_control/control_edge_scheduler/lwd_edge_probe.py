@@ -290,6 +290,7 @@ class LwdEdgeProbeManager:
                     manifest=manifest,
                     media_items=media_items,
                     model=self._model_name(),
+                    api_key=request.lwd_api_key,
                 )
                 chain = None if placement_only else list(manifest.full_block_hashes)
                 return target, result, chain, block_size, None
@@ -380,6 +381,7 @@ class LwdEdgeProbeManager:
                     manifest=manifest,
                     media_items=inflight.media_items,
                     model=self._model_name(),
+                    api_key=request.lwd_api_key,
                 )
                 inflight.drain_task = drain_task
                 if (

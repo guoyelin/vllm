@@ -70,7 +70,7 @@ dp:
 - 启用 gateway 时，每个 Edge 和 Cloud 实例都必须启用 coordination；Cloud 仍通过 `coord_port` 提供本 DP 的监听。
 - `coord_url` 只服务 direct 模式。gateway 模式不读取它，也不根据它选择 Cloud。
 - `coordination.source_ip`（可选）显式指定边侧 coordination HTTP（probe/activate/usage drain）的 TCP 源地址；省略时由去往网关地址的路由自动选源。显式值在拓扑解析期校验 IP 语法，并在边侧引擎启动期做本机 UDP bind 校验——地址不在本机任何接口上时拒绝启动。它只作用于 HTTP 协调面，ZMQ 控制面与数据面不受影响。
-- 平台鉴权凭证继续使用 `VLLM_LWD_CLOUD_API_KEY`，不写入拓扑 YAML。
+- Edge 不读取 `VLLM_LWD_CLOUD_API_KEY`。原始请求头携带 `api-key` 时，Edge 将该值转换为第二段请求的 `Authorization: Bearer <api-key>`；未携带时不添加 `Authorization`，gateway 模式由外部网关鉴权，direct 模式不额外处理。该凭证不写入拓扑 YAML。
 
 回退到 direct 模式：
 

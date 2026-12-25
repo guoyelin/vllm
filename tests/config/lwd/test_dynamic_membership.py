@@ -72,7 +72,7 @@ def local_payload(role: str) -> dict[str, Any]:
         ],
         "coordination": {
             "enabled": True,
-            **({"listen_host": "172.20.0.10"} if cloud else {"placement_only": True}),
+            **({"listen_host": "172.20.0.10"} if cloud else {}),
         },
         **(
             {}

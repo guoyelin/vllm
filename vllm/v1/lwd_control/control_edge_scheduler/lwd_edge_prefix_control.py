@@ -83,17 +83,14 @@ class LwdEdgePrefixControl:
     ) -> bool:
         """Enqueue at the probe hit instead of waiting for READY: only on the
         prefix path with a real probe result, never for a request that skips
-        the cache or a placement-only deployment."""
+        the cache."""
         engine = self._engine
-        coordination = engine.lwd_config.coordination
         return (
             completion is not None
             and completion.activated
             and completion.result is not None
             and engine._lwd_prefix_enabled
             and not request.skip_reading_prefix_cache
-            and coordination is not None
-            and not coordination.placement_only
         )
 
     def add_request(self, request: Request) -> None:

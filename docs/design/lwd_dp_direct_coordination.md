@@ -170,7 +170,6 @@ edges:
   - id: 0
     coordination: &edge_coord
       enabled: true
-      placement_only: false
       tenant_key_file: /etc/lwd/tenant.key
       consumer_id: consumer-a
       probe_timeout: 25.0
@@ -232,13 +231,13 @@ clouds:
 3. 边启用 coordination 时，其每条有效 `instance_links`（显式配置或全互联派生）展开出的每个云 DP 必须具有完整 endpoint。
 4. 云 DP 数、边 DP 数和有效 `instance_links` 继续按现有场景规则校验，不放宽；缺省全互联派生不能绕过 `edge_share` 的一对一约束。
 5. 所有实例使用同一拓扑 digest；digest 基于规范化后的有效连接表，attach 前端继续执行 digest 交叉校验。
-6. `placement_only=true`、原生 `enable_prefix_caching=false` 或请求显式 `skip_reading_prefix_cache` 均表示该请求不做 prefix 命中保障，仅允许走单 DP placement；只有实际启用 prefix 命中时才执行全候选并发，不得退化为单 DP probe。
+6. 原生 `enable_prefix_caching=false` 或请求显式 `skip_reading_prefix_cache` 均表示该请求不做 prefix 命中保障，仅允许走单 DP placement；只有实际启用 prefix 命中时才执行全候选并发，不得退化为单 DP probe。
 
 ## 5. 边侧并发 Probe 与选择算法
 
 ### 5.1 “保命中”的语义
 
-对 `cache_config.enable_prefix_caching=true`、启用 HTTP prefix coordination、`placement_only=false` 且请求未设置 `skip_reading_prefix_cache` 的请求：
+对 `cache_config.enable_prefix_caching=true`、启用 HTTP prefix coordination 且请求未设置 `skip_reading_prefix_cache` 的请求：
 
 - 必须向该逻辑边所有当前可用候选 DP 发起并发只读 probe。
 - 不允许提前按 cloud、DP 轮询结果减少候选。
@@ -383,7 +382,7 @@ Accept: text/event-stream
 
 该顺序避免“云已产生 usage，但 HTTP 尚未注册 future”的竞态。activate 失败时不得发送 RequestNotify，可按重试策略重新选择或让请求失败，不能无 usage 保护地静默继续。
 
-**placement_only 和请求显式 skip prefix 同样执行 `probe(1 个目标) → activate → usage → RequestNotify`；全候选 probe 失败后的全量 prefill 不再额外 probe，但仍须对兜底目标执行 `activate → usage → RequestNotify`。** 这些路径不做全候选命中比较，不能省略真实 usage/billing 通道。coordination 完全关闭时才走不涉及 HTTP activate 的原生路径。
+**请求显式 skip prefix 同样执行 `probe(1 个目标) → activate → usage → RequestNotify`；全候选 probe 失败后的全量 prefill 不再额外 probe，但仍须对兜底目标执行 `activate → usage → RequestNotify`。** 这些路径不做全候选命中比较，不能省略真实 usage/billing 通道。coordination 完全关闭时才走不涉及 HTTP activate 的原生路径。
 
 ### 6.4 并发键与 supersede
 

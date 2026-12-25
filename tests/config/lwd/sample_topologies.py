@@ -197,7 +197,7 @@ def host_cluster_payload(
         edge: dict[str, Any] = {
             "id": identity,
             "dp": [{"dp_idx": 0, "addr": addr}],
-            "coordination": {"enabled": True, "placement_only": True},
+            "coordination": {"enabled": True},
         }
         if api and identity in api:
             edge["api"] = api[identity]
@@ -254,7 +254,7 @@ def edge_share_attach_payload(
         edge: dict[str, Any] = {
             "id": identity,
             "dp": [{"dp_idx": 0, "addr": addr}],
-            "coordination": {"enabled": True, "placement_only": True},
+            "coordination": {"enabled": True},
         }
         if api and identity in api:
             edge["api"] = api[identity]

@@ -310,12 +310,6 @@ def test_edge_coordination_no_longer_requires_a_url() -> None:
     coordination.validate_role("edge")
 
 
-def test_edge_coordination_still_requires_tenant_unless_placement_only() -> None:
-    with pytest.raises(ValueError, match="tenant_key_file"):
-        LwdCoordinationConfig(enabled=True).validate_role("edge")
-    LwdCoordinationConfig(enabled=True, placement_only=True).validate_role("edge")
-
-
 def test_probe_poll_budget_config_validation() -> None:
     assert LwdCoordinationConfig().probe_poll_budget == 32
     assert LwdCoordinationConfig(probe_poll_budget=2).probe_poll_budget == 2

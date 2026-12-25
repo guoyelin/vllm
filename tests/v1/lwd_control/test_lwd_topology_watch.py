@@ -227,7 +227,7 @@ def _engine(
         # The watch gate reads the role against the scene before the
         # watcher thread ever starts; the coordination block mirrors the
         # config layer's per-instance LwdCoordination (scale fields:
-        # enabled/placement_only/tenant_key_file/... — the probe/prefix
+        # enabled/tenant_key_file/... — the probe/prefix
         # paths read it; there is no edge-side URL template anymore).
         role="edge",
         coordination=topology.instance("edge", instance_id).coordination,

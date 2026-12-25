@@ -227,10 +227,8 @@ class LwdEdgeProbeManager:
         return tuple(target for target in self._targets if target.edge_id == edge_id)
 
     def _uses_prefix_hit(self, request: Any) -> bool:
-        coordination = self._vllm_config.lwd_config.coordination
         return bool(
             self._vllm_config.cache_config.enable_prefix_caching
-            and not coordination.placement_only
             and not request.skip_reading_prefix_cache
         )
 
@@ -273,7 +271,7 @@ class LwdEdgeProbeManager:
         media_items = self._media_items(request)
         inflight = _InflightProbe(request, nonce, edge_id, media_items)
         self._inflight[request.request_id] = inflight
-        placement_only = not self._uses_prefix_hit(request)
+        uses_prefix_hit = self._uses_prefix_hit(request)
 
         async def one(target: LwdConnectionId) -> Any:
             session = await runtime.ensure_session()
@@ -301,7 +299,7 @@ class LwdEdgeProbeManager:
                     model=self._model_name(),
                     api_key=request.lwd_api_key,
                 )
-                chain = None if placement_only else list(manifest.full_block_hashes)
+                chain = None if not uses_prefix_hit else list(manifest.full_block_hashes)
                 return target, result, chain, block_size, None
             except Exception as exc:  # noqa: BLE001
                 return target, None, None, block_size, exc

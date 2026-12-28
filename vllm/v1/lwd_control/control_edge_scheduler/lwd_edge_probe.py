@@ -299,7 +299,9 @@ class LwdEdgeProbeManager:
                     model=self._model_name(),
                     api_key=request.lwd_api_key,
                 )
-                chain = None if not uses_prefix_hit else list(manifest.full_block_hashes)
+                chain = (
+                    None if not uses_prefix_hit else list(manifest.full_block_hashes)
+                )
                 return target, result, chain, block_size, None
             except Exception as exc:  # noqa: BLE001
                 return target, None, None, block_size, exc

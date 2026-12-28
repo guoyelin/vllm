@@ -12,6 +12,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 from urllib.error import HTTPError
 
+from vllm.lwd_logger import lwd_logger
+
 from .lwd_discovery import LwdJsonPoster, lwd_post_json
 from .lwd_protocol import (
     LwdCloudDescriptor,
@@ -362,12 +364,28 @@ class LwdEdgeConnectionDriver:
                 and self._requests.get(state_key) == request
             ):
                 return
+        lwd_logger.error(
+            "[LWD][debug][prepare] edge target=%s:%s timeout=%s "
+            "cloud=%s dp_indices=%s session=%s",
+            descriptor.coord_addr,
+            descriptor.coord_port,
+            self._timeout_s,
+            descriptor.cloud_name,
+            request.dp_indices,
+            request.session,
+        )
         response = self._post_json(
             descriptor.coord_addr,
             descriptor.coord_port,
             "/v1/lwd/connections/prepare",
             request.to_dict(),
             self._timeout_s,
+        )
+        lwd_logger.error(
+            "[LWD][debug][prepare] edge response cloud=%s session=%s payload=%s",
+            descriptor.cloud_name,
+            request.session,
+            response,
         )
         status = response.get("status")
         if status == "DRAINING" and response.get("session") != request.session:

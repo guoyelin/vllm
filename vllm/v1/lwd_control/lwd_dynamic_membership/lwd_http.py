@@ -93,7 +93,21 @@ def create_lwd_dynamic_membership_app(
     async def prepare(request: Request) -> JSONResponse:
         try:
             parsed = await parse(request)
+            lwd_logger.error(
+                "[LWD][debug][prepare] cloud received edge=%s cloud=%s "
+                "dp_indices=%s session=%s",
+                parsed.edge_name,
+                parsed.cloud_name,
+                parsed.dp_indices,
+                parsed.session,
+            )
             accepted = cloud.prepare(parsed)
+            lwd_logger.error(
+                "[LWD][debug][prepare] cloud accepted edge=%s status=%s session=%s",
+                parsed.edge_name,
+                accepted.status,
+                accepted.session,
+            )
             if accepted.status is LwdSessionState.DRAINING:
                 previous = cloud.draining_request(parsed.edge_name)
                 if previous is None or previous.session != accepted.session:

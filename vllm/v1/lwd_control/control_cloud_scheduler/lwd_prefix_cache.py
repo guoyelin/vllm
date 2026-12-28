@@ -358,7 +358,7 @@ class LwdProbeQueryAdapter:
         from vllm.v1.lwd_control.lwd_comm.lwd_prefix import LwdProbeResult
 
         if not self._prefix_caching:
-            # Placement-only probe: the cloud runs no prefix cache, so the
+            # Prefix-off probe: the cloud runs no prefix cache, so the
             # coordinator can only answer "zero hit". The edge has no way to
             # know this cloud's hash granularity (prefix hashing is disabled
             # on both sides), so the block-size contract below must not gate

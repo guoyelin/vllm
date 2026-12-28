@@ -35,8 +35,8 @@ def _digest(index: int) -> bytes:
     return bytes([index]) * 32
 
 
-def _placement_only_query() -> LwdProbeQueryAdapter:
-    # A placement-only cloud never consults the coordinator, so no manager is
+def _prefix_off_query() -> LwdProbeQueryAdapter:
+    # A prefix-off cloud never consults the coordinator, so no manager is
     # needed to build the real adapter.
     return LwdProbeQueryAdapter(
         manager=None,  # type: ignore[arg-type]
@@ -134,7 +134,7 @@ def test_replica_pool_mirrors_live_block_pool_through_the_listener() -> None:
 
 
 def test_answer_probe_is_identical_on_both_paths() -> None:
-    query = _placement_only_query()
+    query = _prefix_off_query()
     command = _probe_command()
 
     engine_event = lwd_answer_probe(command, query)
@@ -150,7 +150,7 @@ def test_answer_probe_is_identical_on_both_paths() -> None:
 
 
 def test_answer_probe_expires_before_peeking() -> None:
-    query = _placement_only_query()
+    query = _prefix_off_query()
     command = _probe_command("expired")
     command["deadline"] = time.monotonic() - 1.0
 
@@ -166,14 +166,14 @@ def test_processor_poll_answers_probes_on_the_engine_thread() -> None:
     events: queue.Queue[Any] = queue.Queue()
     pending.put(_probe_command("poll"))
 
-    assert LwdCloudControlProcessor(pending, events).poll(_placement_only_query()) == 1
+    assert LwdCloudControlProcessor(pending, events).poll(_prefix_off_query()) == 1
 
     assert events.get_nowait()["ok"]
 
 
-def test_responder_answers_placement_only_probes_and_declines_others() -> None:
+def test_responder_answers_prefix_off_probes_and_declines_others() -> None:
     events: queue.Queue[Any] = queue.Queue()
-    responder = LwdProbeResponder(_placement_only_query(), None, events)
+    responder = LwdProbeResponder(_prefix_off_query(), None, events)
 
     assert responder.answer(_probe_command("threaded"))
     event = events.get_nowait()

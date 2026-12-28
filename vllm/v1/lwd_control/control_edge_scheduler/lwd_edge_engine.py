@@ -1803,10 +1803,7 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
         if completion is not None and completion.chain is not None:
             self._lwd_probe_chains[request.request_id] = completion.chain
         if completion is not None and completion.result is not None:
-            skip_hit = (
-                not self._lwd_prefix_enabled
-                or request.skip_reading_prefix_cache
-            )
+            skip_hit = not self._lwd_prefix_enabled or request.skip_reading_prefix_cache
             hit = 0 if skip_hit else completion.result.hit_tokens
             hit = min(max(hit, 0), max(request.num_prompt_tokens - 1, 0))
             alignment = completion.result.alignment_tokens

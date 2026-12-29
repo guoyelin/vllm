@@ -513,6 +513,87 @@ def _on_demand_manager(
     return manager, pool
 
 
+class _OnDemandBootstrapGatewayClient(_OnDemandGatewayClient):
+    def __init__(
+        self,
+        *args: object,
+        manifest_block_size: int,
+        built_sizes: list[int],
+        **kwargs: object,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.manifest_block_size = manifest_block_size
+        self.built_sizes = built_sizes
+
+    def build_manifest(
+        self, request_id: str, prompt_token_ids: list[int], media_items: tuple
+    ) -> LwdPrefixManifest:
+        self.built_sizes.append(self.manifest_block_size)
+        block_size = self.manifest_block_size
+        return LwdPrefixManifest(
+            request_id=request_id,
+            prompt_tokens=len(prompt_token_ids),
+            block_size=block_size,
+            full_block_hashes=(bytes([block_size]) * 32,)
+            * (len(prompt_token_ids) // block_size),
+            tail_hash=None,
+        )
+
+    async def activate_gateway(
+        self, _session: object, request_id: str, _prompt: list[int], **kwargs: object
+    ) -> LwdGatewayActivation:
+        activation = await super().activate_gateway(
+            _session, request_id, _prompt, **kwargs
+        )
+        previous = activation.result
+        result = LwdProbeResult(
+            request_id=request_id,
+            instance_id=previous.instance_id,
+            block_size=8,
+            hit_blocks=0,
+            hit_tokens=0,
+            cloud_id=previous.cloud_id,
+            engine_index=previous.engine_index,
+            cloud_membership=previous.cloud_membership,
+        )
+        return LwdGatewayActivation(
+            result=result,
+            prefix_nonce=activation.prefix_nonce,
+            drain_task=activation.drain_task,
+        )
+
+
+def test_on_demand_gateway_learns_cloud_block_size_and_rebuilds_chain() -> None:
+    lifecycle = _OnDemandLifecycle()
+    manager, _ = _on_demand_manager(lifecycle)
+    target = LwdConnectionId("edge-a", "cloud-a", 3)
+    built_sizes: list[int] = []
+
+    def client_for(_url: str, block_size: int) -> _OnDemandBootstrapGatewayClient:
+        return _OnDemandBootstrapGatewayClient(
+            target,
+            [],
+            {},
+            manifest_block_size=block_size,
+            built_sizes=built_sizes,
+        )
+
+    manager._client = client_for
+    try:
+        assert manager.submit(_request()) is LwdProbeSubmission.SUBMITTED
+        completion = _drain(manager, activated=True)
+
+        assert completion.activation_error is None
+        assert completion.result is not None
+        assert completion.result.hit_tokens == 0
+        assert manager._hash_sizes[("cloud-a", 3)] == 8
+        assert built_sizes == [4, 8]
+        assert completion.chain == [bytes([8]) * 32, bytes([8]) * 32]
+        assert lifecycle.connected == [LwdConnectionKey("edge-a", "cloud-a", 3)]
+    finally:
+        manager.close()
+
+
 def test_on_demand_gateway_builds_selected_dp_and_holds_pin_until_admission() -> None:
     lifecycle = _OnDemandLifecycle()
     manager, pool = _on_demand_manager(lifecycle)

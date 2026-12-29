@@ -332,9 +332,19 @@ guidance `structural_tag` 序列化、早期装配失败保留原始异常，以
   ordinal。云发现选中 token 不在允许集合时发送 `INT32_MIN`，边将其作为明确错误处理。
 
 边在 planner 编译成功后，立即从同一 `mgram_*`/`lgram_*` handle 创建请求级 replay
-matcher；创建失败则在上传前拒绝请求。每个 DOWN token 先由当前 matcher 生成单行 mask，
+matcher；创建失败则在上传前拒绝请求。边主引擎继续使用原生 HF tokenizer 和原生
+`--reasoning-parser qwen3`；`LwdMixedReplay` 仅在传给 replay 后端的配置副本中映射为
+`mixed_qwen3`，不修改主引擎配置，也不放宽云侧或集中式后端的 parser 校验。
+每个 DOWN token 先由当前 matcher 生成单行 mask，
 再解 raw rank 或 ordinal，随后经原生 `accept_tokens()` 同步 grammar 和 reasoning 状态。
 worker 对负编码只返回占位值，不允许它成为 Python 负索引；scheduler 在交付前完成恢复。
+
+MTP 下 `top_id_ths` 保留 `1 + num_speculative_tokens` 的完整草稿行宽，而 worker 恢复的
+sampled tokens 只包含已接受前缀。scheduler 以 `num_accepted_tokens` 为准，仅回放该前缀并
+忽略未接受草稿的 codes；缺失 accepted 元数据时按 recovered token 数兼容处理。raw token
+数与 accepted 数不一致或 codes 少于 accepted 数仍是协议错误，记录 request_id 和三类计数后
+以 `replay_error` 失败当前请求，不能通过无校验截断掩盖。该处理位于公共 edge scheduler，
+V1/V2 model runner 共用。
 
 非法编码、ordinal 越界、raw/full 模式冲突、缺 matcher 或本地 grammar 拒绝都会让当前请求
 以 `FinishReason.ERROR` 和 `replay_error` 结束，保留已经验证的合法前缀，不交付占位 token，

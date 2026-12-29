@@ -71,6 +71,10 @@ from vllm.v1.lwd_control.lwd_comm.lwd_messages import (
     LwdRefillNotify,
 )
 from vllm.v1.lwd_control.lwd_control_diag import LwdControlDiag
+from vllm.v1.lwd_control.lwd_mixed.lwd_replay import (
+    LwdMixedReplayError,
+    align_replay_codes,
+)
 from vllm.v1.lwd_control.lwd_model.lwd_model_family import (
     LwdModelFamily,
     lwd_select_model_family,
@@ -824,10 +828,24 @@ class LwdEdgeScheduler(LwdBaseScheduler):
                     recovered[request_id] = []
                 continue
             replayed_request_ids.add(request_id)
-            if len(codes) != len(raw_tokens):
+            accepted = (
+                notify.num_accepted_tokens[index]
+                if notify.num_accepted_tokens
+                else None
+            )
+            try:
+                codes = align_replay_codes(codes, len(raw_tokens), accepted)
+            except LwdMixedReplayError as exc:
+                lwd_logger.error(
+                    "[edge-replay] count mismatch req=%s raw=%d codes=%d accepted=%s",
+                    request_id,
+                    len(raw_tokens),
+                    len(codes),
+                    accepted,
+                )
                 errors[request_id] = RequestError(
                     code="replay_error",
-                    message="replay code and token counts differ",
+                    message=str(exc),
                 )
                 recovered[request_id] = []
                 continue

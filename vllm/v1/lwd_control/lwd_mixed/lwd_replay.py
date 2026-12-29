@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import copy
 import os
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,6 +30,15 @@ LWD_REPLAY_INVALID = -(1 << 31)
 
 class LwdMixedReplayError(ValueError):
     """The cloud replay code and the request-local grammar disagree."""
+
+
+def align_replay_codes(
+    codes: list[int], raw_token_count: int, accepted_token_count: int | None
+) -> list[int]:
+    accepted = raw_token_count if accepted_token_count is None else accepted_token_count
+    if accepted < 0 or raw_token_count != accepted or len(codes) < accepted:
+        raise LwdMixedReplayError("replay code and token counts differ")
+    return codes[:accepted]
 
 
 def decode_replay_code(
@@ -106,14 +117,21 @@ class LwdMixedReplay:
                 self._deployment_directory
             )
         vocab_size = self.vllm_config.model_config.get_vocab_size()
+        backend_vllm_config = self.vllm_config
+        structured_outputs_config = backend_vllm_config.structured_outputs_config
+        if structured_outputs_config.reasoning_parser == "qwen3":
+            backend_vllm_config = copy.copy(backend_vllm_config)
+            backend_vllm_config.structured_outputs_config = replace(
+                structured_outputs_config, reasoning_parser="mixed_qwen3"
+            )
         if name == "xgrammar":
             from vllm.v1.structured_output.backend_xgrammar import XgrammarBackend
 
-            backend = XgrammarBackend(self.vllm_config, self._tokenizer, vocab_size)
+            backend = XgrammarBackend(backend_vllm_config, self._tokenizer, vocab_size)
         elif name == "guidance":
             from vllm.v1.structured_output.backend_guidance import GuidanceBackend
 
-            backend = GuidanceBackend(self.vllm_config, self._tokenizer, vocab_size)
+            backend = GuidanceBackend(backend_vllm_config, self._tokenizer, vocab_size)
         else:
             raise ValueError(f"unsupported mixed replay backend: {name}")
         self._backends[name] = backend

@@ -237,6 +237,7 @@ steps:
     - tests/v1/lwd_control/test_lwd_heartbeat.py
     - tests/v1/lwd_control/test_lwd_messages.py
     - tests/v1/lwd_control/test_lwd_mixed_grammar.py
+    - tests/v1/lwd_control/test_lwd_mixed_replay.py
     - tests/v1/lwd_control/test_lwd_probe_replica_hit.py
     - tests/v1/lwd_control/test_lwd_probe_responder.py
     - tests/v1/worker/gpu/conftest.py
@@ -269,6 +270,7 @@ steps:
       v1/lwd_control/test_lwd_heartbeat.py
       v1/lwd_control/test_lwd_messages.py
       v1/lwd_control/test_lwd_mixed_grammar.py
+      v1/lwd_control/test_lwd_mixed_replay.py
       v1/lwd_comm/test_lwd_event_contract.py
       v1/lwd_control/test_lwd_probe_replica_hit.py
       v1/lwd_control/test_lwd_probe_responder.py

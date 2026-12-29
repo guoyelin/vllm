@@ -17,6 +17,7 @@ lwd_base_scheduler 完整链需 torch/Python>=3.10;轻量环境表驱动用例
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -137,6 +138,31 @@ def test_cloud_mixed_assets_need_only_deployment_and_replace_tokenizer(tmp_path)
     assert assets is not None
     assert assets.tokenizer == root / "tokenizer"
     assert assets.deployment == root / "tokenizer"
+
+
+def test_cloud_mixed_tokenizer_is_resolved_before_model_config():
+    source = (VLLM_DIR / "engine" / "arg_utils.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    engine_args = next(
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "EngineArgs"
+    )
+    create_engine_config = next(
+        node
+        for node in engine_args.body
+        if isinstance(node, ast.FunctionDef) and node.name == "create_engine_config"
+    )
+    call_lines = {
+        ast.unparse(node.func): node.lineno
+        for node in ast.walk(create_engine_config)
+        if isinstance(node, ast.Call)
+    }
+
+    assert "resolve_lwd_mixed_assets" in call_lines
+    assert (
+        call_lines["resolve_lwd_mixed_assets"] < call_lines["self.create_model_config"]
+    )
 
 
 @pytest.mark.parametrize("role", ["edge", "cloud"])

@@ -47,7 +47,7 @@ clouds:
 - `url` 必须是唯一的完整 HTTP(S) endpoint，包含非根路径；客户端原样 POST，不追加 `/v1/chat/completions`，也没有单独的 `path` 字段。
 - URL 不允许空白、用户信息或 fragment。启用 gateway 时必须配置 `url`。
 - 启用 gateway 时，每个 Edge 和 Cloud 实例都必须启用 coordination；Cloud 仍通过 `coord_port` 提供本 DP 的监听。
-- Edge 不读取 `VLLM_LWD_CLOUD_API_KEY`。原始请求头携带 `api-key` 时，Edge 将该值转换为第二段请求的 `Authorization: Bearer <api-key>`；未携带时不添加 `Authorization`，gateway 模式由外部网关鉴权，direct 模式不额外处理。该凭证不写入拓扑 YAML。
+- Edge 不读取 `VLLM_LWD_CLOUD_API_KEY`，也不读取 `api-key` 请求头。原始请求头携带 `Authorization: Bearer <token>` 时，Edge 提取 token 并为第二段请求设置同样的 `Authorization: Bearer <token>`；请求头名和 Bearer 认证方案均大小写不敏感。未携带有效 Bearer 凭证时不添加 `Authorization`，gateway 模式由外部网关鉴权，direct 模式不额外处理。该凭证不写入拓扑 YAML。
 
 回退到 direct 模式：
 

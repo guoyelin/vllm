@@ -158,8 +158,8 @@ class LwdEdgePrefixClient:
                 or any(c.isspace() for c in api_key)
             ):
                 raise ValueError(
-                    "api-key header must contain a non-empty ASCII "
-                    "API token without whitespace"
+                    "Authorization Bearer token must be non-empty ASCII "
+                    "without whitespace"
                 )
             headers["Authorization"] = f"Bearer {api_key}"
         body: dict[str, Any] = {

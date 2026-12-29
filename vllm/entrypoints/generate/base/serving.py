@@ -235,7 +235,18 @@ class GenerateBaseServing(BaseServing, BeamSearchOnlineMixin):
     def _get_lwd_api_key(raw_request: Request | None) -> str | None:
         if raw_request is None:
             return None
-        return raw_request.headers.get("api-key")
+        authorization = raw_request.headers.get("Authorization")
+        if not authorization:
+            return None
+        scheme, _, api_key = authorization.partition(" ")
+        if scheme.lower() != "bearer" or not api_key:
+            logger.warning(
+                "[LWD] Authorization header validation failed: expected "
+                "'Bearer <token>' with a non-empty token; "
+                "credential will not be forwarded"
+            )
+            return None
+        return api_key
 
     @staticmethod
     def _get_session_id_from_headers(raw_request: Request | None) -> str | None:

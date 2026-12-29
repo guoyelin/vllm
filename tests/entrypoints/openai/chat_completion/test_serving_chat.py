@@ -1914,7 +1914,7 @@ async def test_serving_chat_header_extraction():
     mock_raw_request = MagicMock()
     mock_raw_request.headers = {
         "X-data-parallel-rank": "2",
-        "api-key": "request-key",
+        "Authorization": "Bearer request-key",
     }
     mock_raw_request.state = MagicMock()
 

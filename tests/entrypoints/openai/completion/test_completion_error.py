@@ -195,7 +195,18 @@ async def test_beam_search_preserves_request_priority(header):
 
 
 @pytest.mark.asyncio
-async def test_completion_passes_api_key_header_to_engine():
+@pytest.mark.parametrize(
+    ("headers", "expected_api_key"),
+    [
+        ([(b"Authorization", b"Bearer request-key")], "request-key"),
+        ([(b"aUtHoRiZaTiOn", b"bearer request-key")], "request-key"),
+        ([(b"api-key", b"request-key")], None),
+        ([(b"Authorization", b"Basic request-key")], None),
+    ],
+)
+async def test_completion_passes_authorization_bearer_token_to_engine(
+    headers: list[tuple[bytes, bytes]], expected_api_key: str | None
+) -> None:
     engine = MagicMock(spec=AsyncLLM)
     engine.errored = False
     engine.model_config = MockModelConfig()
@@ -210,12 +221,12 @@ async def test_completion_passes_api_key_header_to_engine():
     engine.generate = generate
     serving = _build_serving_completion(engine)
     request = CompletionRequest(model=MODEL_NAME, prompt="Test", max_tokens=1)
-    raw_request = Request({"type": "http", "headers": [(b"api-key", b"request-key")]})
+    raw_request = Request({"type": "http", "headers": headers})
 
     response = await serving.create_completion(request, raw_request)
 
     assert isinstance(response, CompletionResponse)
-    assert api_keys == ["request-key"]
+    assert api_keys == [expected_api_key]
 
 
 def _build_renderer(model_config: MockModelConfig):

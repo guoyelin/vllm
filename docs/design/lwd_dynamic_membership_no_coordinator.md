@@ -619,7 +619,7 @@ sequenceDiagram
 | `gateway.connect_timeout` | 可选，默认10秒 | 边连接外部 API 网关的 HTTP 超时，不是云发现或 UCX 建链超时 |
 | `coordination.enabled` | 本文边云均为 `true` | 启用既有 prefix/usage 协调；云各 DP 保留业务 listener，只有 DP0 额外注册动态成员路由 |
 | `coordination.listen_host` | 云侧可选，默认 `0.0.0.0`；边侧省略 | 云协调 HTTP listener 的绑定地址；具体端口来自各 DP 的 `coord_port`，不新增统一监听端口 |
-| `coordination.tenant_key_file` | 边启用协调时必需，除非既有 `placement_only=true` | 租户密钥文件路径，用于既有网关安全流程；文件内容不进入 YAML，也不是边唯一标识 |
+| `coordination.tenant_key_file` | 边启用协调时必需 | 租户密钥文件路径，用于既有网关安全流程；文件内容不进入 YAML，也不是边唯一标识 |
 | `coordination.consumer_id` | 可选 | 网关 consumer/租户身份，可被多个边共用；不能替代 `name` 做 DOWN 回边或连接路由 |
 | `coordination.connect_timeout/probe_timeout` | 可选，现有默认分别10秒/25秒 | 既有协调客户端连接和探测超时；不直接充当 CIDR 扫描超时，后者由 `discovery` 单独控制 |
 | `coordination.instance_id` | 动态模式不要求用户填写 | 仅为兼容旧内部接口；需要时由云 `name` 派生，不能再复制一份独立云身份 |

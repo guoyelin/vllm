@@ -67,7 +67,7 @@ def _completion(hit: int = HIT) -> LwdProbeCompletion:
 
 def _engine(**coordination: object) -> tuple[LwdEdgeEngineCore, Mock, Mock, Mock]:
     engine = object.__new__(LwdEdgeEngineCore)
-    options = {"placement_only": False, **coordination}
+    options = dict(coordination)
     engine.lwd_config = SimpleNamespace(coordination=SimpleNamespace(**options))
     engine._lwd_prefix_enabled = True
     engine._lwd_probe_chains = {}
@@ -134,13 +134,6 @@ def test_replay_tokens_move_the_speculative_start() -> None:
 def test_requests_that_skip_the_cache_never_speculate() -> None:
     engine, _, _, enqueue = _engine()
     request = _request(skip_reading_prefix_cache=True)
-    engine._lwd_add_request_after_probe(request, _completion())
-    assert not hasattr(request, "lwd_speculative_prefix")
-    assert request.num_computed_tokens == 0
-    enqueue.assert_called_once_with(request)
-
-    engine, _, _, enqueue = _engine(placement_only=True)
-    request = _request()
     engine._lwd_add_request_after_probe(request, _completion())
     assert not hasattr(request, "lwd_speculative_prefix")
     assert request.num_computed_tokens == 0

@@ -224,7 +224,6 @@ def _dynamic_lwd_config(role: str) -> LwdConfig:
             "coordination": {
                 "enabled": True,
                 "listen_host": "127.0.0.1",
-                "placement_only": not cloud,
             },
             **(
                 {}

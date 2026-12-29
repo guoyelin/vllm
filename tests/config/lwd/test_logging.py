@@ -70,7 +70,6 @@ def test_log_contains_complete_selected_config_without_reading_key_contents(
     assert all(parsed[name] == value for name, value in coordination.items())
     assert set(parsed) == {
         "enabled",
-        "placement_only",
         "tenant_key_file",
         "consumer_id",
         "listen_host",

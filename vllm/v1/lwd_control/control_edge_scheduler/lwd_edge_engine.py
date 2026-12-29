@@ -1803,13 +1803,8 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
         if completion is not None and completion.chain is not None:
             self._lwd_probe_chains[request.request_id] = completion.chain
         if completion is not None and completion.result is not None:
-            coordination = self.lwd_config.coordination
-            placement_only = (
-                (coordination is not None and coordination.placement_only)
-                or not self._lwd_prefix_enabled
-                or request.skip_reading_prefix_cache
-            )
-            hit = 0 if placement_only else completion.result.hit_tokens
+            skip_hit = not self._lwd_prefix_enabled or request.skip_reading_prefix_cache
+            hit = 0 if skip_hit else completion.result.hit_tokens
             hit = min(max(hit, 0), max(request.num_prompt_tokens - 1, 0))
             alignment = completion.result.alignment_tokens
             if alignment > 0:
@@ -2390,13 +2385,7 @@ class LwdEdgeEngineCore(LwdBaseEngineCore):
             ),
             eos_token_id=sampling_params.eos_token_id,
             prefix_nonce=getattr(request, "lwd_prefix_nonce", 0),
-            skip_reading_prefix_cache=(
-                request.skip_reading_prefix_cache
-                or (
-                    self.lwd_config.coordination is not None
-                    and self.lwd_config.coordination.placement_only
-                )
-            ),
+            skip_reading_prefix_cache=request.skip_reading_prefix_cache,
             prefix_hit_tokens=getattr(
                 request, "lwd_speculative_hit", request.num_computed_tokens
             ),

@@ -227,7 +227,7 @@ def _manifest(block_size: int = 16, prompt_tokens: int = 64) -> LwdPrefixManifes
 
 
 def test_probe_query_without_prefix_caching_skips_block_size_contract() -> None:
-    """Placement-only clouds answer zero hits at the manifest granularity.
+    """Prefix-off clouds answer zero hits at the manifest granularity.
 
     The edge cannot know this cloud's hash block size when prefix caching is
     disabled on both sides; gating on it turned every probe into a 503.

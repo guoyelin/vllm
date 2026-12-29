@@ -85,7 +85,7 @@ def _topology(
                 }
             ],
             **(
-                {"coordination": {"enabled": True, "placement_only": True}}
+                {"coordination": {"enabled": True}}
                 if host_comm
                 else {"coordination": {"enabled": True}}
                 if coordinated

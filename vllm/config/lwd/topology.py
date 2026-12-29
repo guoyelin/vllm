@@ -371,7 +371,6 @@ class LwdCoordination:
 
     enabled: StrictBool = False
     # Edge-side fields
-    placement_only: StrictBool = False
     tenant_key_file: LwdString | None = None
     consumer_id: LwdString | None = None
     source_ip: Annotated[LwdString | None, AfterValidator(_validate_source_ip)] = None

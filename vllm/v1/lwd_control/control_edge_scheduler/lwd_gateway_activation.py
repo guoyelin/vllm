@@ -177,10 +177,8 @@ class LwdGatewayActivationManager:
         return tuple(target for target in self._targets if target.edge_id == edge_id)
 
     def _uses_prefix_hit(self, request: Any) -> bool:
-        coordination = self._vllm_config.lwd_config.coordination
         return bool(
             self._vllm_config.cache_config.enable_prefix_caching
-            and not coordination.placement_only
             and not request.skip_reading_prefix_cache
         )
 
@@ -299,7 +297,7 @@ class LwdGatewayActivationManager:
         media_items = LwdEdgeProbeManager._media_items(request)
         inflight = _LwdInflightGateway(request, generation, edge_id, media_items)
         self._inflight[request.request_id] = inflight
-        placement_only = not self._uses_prefix_hit(request)
+        uses_prefix_hit = self._uses_prefix_hit(request)
         max_tokens = getattr(request.sampling_params, "max_tokens", None)
         if max_tokens is None:
             max_tokens = cast(int, LWD_SAMPLING_DEFAULTS["max_tokens"])
@@ -341,7 +339,7 @@ class LwdGatewayActivationManager:
                 raise
             if self._inflight.get(request.request_id) is inflight:
                 inflight.connection_id = connection
-            chain = None if placement_only else list(manifest.full_block_hashes)
+            chain = None if not uses_prefix_hit else list(manifest.full_block_hashes)
             return connection, result, chain, block_size, activation.prefix_nonce, url
 
         coroutine = job()

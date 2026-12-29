@@ -24,7 +24,6 @@ edges:
     coordination:
       enabled: true
       tenant_key_file: /etc/lwd/tenant.key
-      placement_only: false
       probe_timeout: 25.0
     dp:
       - {dp_idx: 0, addr: 10.0.0.1, ranks: [0]}

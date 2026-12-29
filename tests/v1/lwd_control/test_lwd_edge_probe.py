@@ -56,7 +56,6 @@ def _config(prefix_enabled: bool) -> SimpleNamespace:
             connections=[_connection(0, 0, 0), _connection(0, 0, 1)],
             coordination=SimpleNamespace(
                 enabled=True,
-                placement_only=False,
                 consumer_id=None,
                 connect_timeout=1.0,
                 probe_timeout=1.0,

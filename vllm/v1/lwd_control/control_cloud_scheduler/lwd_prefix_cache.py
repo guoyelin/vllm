@@ -376,9 +376,22 @@ class LwdProbeQueryAdapter:
                 cloud_id=self._cloud_id,
             )
         if manifest.block_size != self._hash_block_size:
-            raise ValueError(
-                "LWD manifest block size must match the cloud hash block size "
-                f"({manifest.block_size} != {self._hash_block_size})"
+            lwd_logger.warning(
+                "[LWD][ctrl] probe block size mismatch req=%s cloud=%s "
+                "manifest=%d expected=%d; degrade to zero hit",
+                manifest.request_id,
+                self._cloud_id,
+                manifest.block_size,
+                self._hash_block_size,
+            )
+            return LwdProbeResult(
+                request_id=manifest.request_id,
+                instance_id=self._instance_id,
+                block_size=self._hash_block_size,
+                hit_blocks=0,
+                hit_tokens=0,
+                alignment_tokens=self._alignment_tokens,
+                cloud_id=self._cloud_id,
             )
         _, hit, _ = self._coordinator.find_longest_cache_hit(
             list(manifest.full_block_hashes),

@@ -249,17 +249,21 @@ def test_probe_query_without_prefix_caching_skips_block_size_contract() -> None:
     manager.coordinator.find_longest_cache_hit.assert_not_called()
 
 
-def test_probe_query_with_prefix_caching_enforces_block_size() -> None:
+def test_probe_query_hash_mismatch_returns_zero_hit_with_cloud_size() -> None:
+    manager = _manager()
     adapter = LwdProbeQueryAdapter(
-        _manager(),
-        hash_block_size=128,
+        manager,
+        hash_block_size=896,
         alignment_tokens=0,
         instance_id="cloud-0",
         cloud_id=0,
     )
 
-    with pytest.raises(ValueError, match="must match the cloud hash block size"):
-        adapter.peek(_manifest(block_size=16))
+    result = adapter.peek(_manifest(block_size=16))
+
+    assert (result.block_size, result.hit_blocks, result.hit_tokens) == (896, 0, 0)
+    assert result.cloud_id == 0
+    manager.coordinator.find_longest_cache_hit.assert_not_called()
 
 
 def test_probe_query_with_prefix_caching_reports_cloud_hit() -> None:
